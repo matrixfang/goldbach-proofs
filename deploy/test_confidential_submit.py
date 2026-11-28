@@ -74,7 +74,7 @@ class ConfidentialDeskAndModerationTests(unittest.TestCase):
         with patch.object(
             github_identity,
             "verify_gist",
-            return_value={"id": uid, "login": handle, "gist_id": "a" * 32},
+            return_value=(uid, handle.lower()),
         ):
             status, verified = self.desk.auth_verify(
                 {
@@ -89,6 +89,31 @@ class ConfidentialDeskAndModerationTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(verified["github_uid"], uid)
         return verified["contributor_pass"]
+
+    def test_auth_verify_accepts_real_gist_verifier_result(self):
+        now = 2000
+        status, challenge = self.desk.auth_challenge({"handle": "Example"}, "198.51.100.10", now)
+        self.assertEqual(status, 200)
+        gist_id = "a" * 32
+        response = {
+            "id": gist_id,
+            "owner": {"id": 871, "type": "User", "login": "Example"},
+            "files": {challenge["filename"]: {"truncated": False, "content": challenge["proof_text"]}},
+        }
+        with patch.object(github_identity.urllib.request, "build_opener") as opener:
+            opener.return_value.open.return_value = io.BytesIO(json.dumps(response).encode())
+            status, verified = self.desk.auth_verify(
+                {"handle": "Example", "gist": gist_id, "challenge": challenge["challenge"],
+                 "expires_at": challenge["expires_at"]},
+                "198.51.100.10", now + 5,
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(verified["github_uid"], 871)
+        self.assertEqual(verified["handle"], "example")
+        self.assertEqual(
+            desk_mod.verify_contributor_pass(SECRET, verified["contributor_pass"], now + 5),
+            (871, "example"),
+        )
 
     def test_private_submission_redacts_public_feed_until_accepted_and_published(self):
         now = 2000

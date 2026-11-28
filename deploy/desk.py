@@ -1748,15 +1748,16 @@ class Desk:
                 return error(429, "recover_rate_limit")
 
         try:
-            identity = github_identity.verify_gist(gist, expected_challenge, handle, purpose="contributor_auth")
+            github_uid, verified_handle = github_identity.verify_gist(
+                gist, expected_challenge, handle, purpose="contributor_auth"
+            )
         except github_identity.GithubProofError as exc:
             if exc.status == 422:
                 with _RECOVER_LOCK:
                     _RECOVER_FAILURES.append((now, ip_key))
             return error(exc.status, exc.code)
 
-        github_uid = identity["id"]
-        self.record_identity(github_uid, handle, now)
+        self.record_identity(github_uid, verified_handle, now)
         ban = self.ban_status(github_uid, handle, now)
         if ban is not None:
             return 403, {
